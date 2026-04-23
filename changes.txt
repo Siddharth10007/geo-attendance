@@ -1,0 +1,5 @@
+1. Put a teacher id field for teacher login(ids are mentioned in backend)
+2. Search for available classes
+3. Class enrolling feature
+4. Student can only mark attendance once(successfully)
+5. Each class has a unique semantic id for 2 factor authentication
