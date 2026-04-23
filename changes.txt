@@ -3,3 +3,4 @@
 3. Class enrolling feature
 4. Student can only mark attendance once(successfully)
 5. Each class has a unique semantic id for 2 factor authentication
+6. Add a waiting for attendance to be recorded for student
