@@ -14,6 +14,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _email = TextEditingController();
   final _pass = TextEditingController();
   final _name = TextEditingController();
+  final _facultyCode = TextEditingController();
   String _role = 'student';
   bool _isLogin = true;
   bool _isLoading = false;
@@ -24,6 +25,11 @@ class _AuthScreenState extends State<AuthScreen> {
       if (_isLogin) {
         await _auth.signInWithEmailAndPassword(email: _email.text, password: _pass.text);
       } else {
+        if (_role == 'teacher' && _facultyCode.text != 'FACULTY2026') {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Invalid Faculty PIN", style: TextStyle(color: Colors.white)), backgroundColor: Colors.redAccent));
+          setState(() => _isLoading = false);
+          return;
+        }
         UserCredential res = await _auth.createUserWithEmailAndPassword(email: _email.text, password: _pass.text);
         await _db.collection('users').doc(res.user!.uid).set({
           'uid': res.user!.uid, 'name': _name.text, 'email': _email.text, 'role': _role,
@@ -40,11 +46,7 @@ class _AuthScreenState extends State<AuthScreen> {
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.indigo, Colors.blueAccent],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+          gradient: LinearGradient(colors: [Colors.indigo, Colors.blueAccent], begin: Alignment.topLeft, end: Alignment.bottomRight),
         ),
         child: Center(
           child: SingleChildScrollView(
@@ -60,10 +62,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     children: [
                       Icon(Icons.location_on, size: 60, color: Colors.indigo[400]),
                       const SizedBox(height: 16),
-                      Text(
-                        _isLogin ? "Welcome Back" : "Create Account",
-                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.black87),
-                      ),
+                      Text(_isLogin ? "Welcome Back" : "Create Account", style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.black87)),
                       const SizedBox(height: 32),
                       if (!_isLogin) ...[
                         TextField(controller: _name, decoration: const InputDecoration(labelText: "Full Name", prefixIcon: Icon(Icons.person))),
@@ -73,7 +72,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       const SizedBox(height: 16),
                       TextField(controller: _pass, decoration: const InputDecoration(labelText: "Password", prefixIcon: Icon(Icons.lock)), obscureText: true),
                       const SizedBox(height: 16),
-                      if (!_isLogin)
+                      if (!_isLogin) ...[
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           decoration: BoxDecoration(color: Colors.grey[100], borderRadius: BorderRadius.circular(12)),
@@ -86,6 +85,10 @@ class _AuthScreenState extends State<AuthScreen> {
                             ),
                           ),
                         ),
+                        const SizedBox(height: 16),
+                        if (_role == 'teacher')
+                          TextField(controller: _facultyCode, decoration: const InputDecoration(labelText: "Faculty Secret PIN", prefixIcon: Icon(Icons.security)), obscureText: true),
+                      ],
                       const SizedBox(height: 32),
                       SizedBox(
                         width: double.infinity,
