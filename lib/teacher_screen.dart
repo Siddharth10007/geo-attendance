@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:geolocator/geolocator.dart';
@@ -13,16 +15,33 @@ class TeacherScreen extends StatefulWidget {
 
 class _TeacherScreenState extends State<TeacherScreen> {
   final TextEditingController _classNameController = TextEditingController();
-  final TextEditingController _pinController = TextEditingController();
   bool _isLoading = false;
+  Timer? _refreshTimer;
+
+  String _generateRandomPin() {
+    return (Random().nextInt(9000) + 1000).toString();
+  }
+
+  void _startPinAutoRefresh(String sessionId) {
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer.periodic(const Duration(minutes: 5), (timer) async {
+      String newPin = _generateRandomPin();
+      await FirebaseFirestore.instance
+          .collection('sessions')
+          .doc(sessionId)
+          .update({'sessionPin': newPin});
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text("PIN Refreshed: $newPin"), duration: const Duration(seconds: 2))
+        );
+      }
+    });
+  }
 
   Future<void> startSession(BuildContext context) async {
     if (_classNameController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Please enter a class name first!", style: TextStyle(color: Colors.white)), backgroundColor: Colors.orange));
-      return;
-    }
-    if (_pinController.text.trim().length != 4) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Please enter a 4-digit PIN!", style: TextStyle(color: Colors.white)), backgroundColor: Colors.orange));
       return;
     }
 
@@ -36,21 +55,23 @@ class _TeacherScreenState extends State<TeacherScreen> {
 
       Position pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
       User? user = FirebaseAuth.instance.currentUser;
-
       DocumentReference newSession = FirebaseFirestore.instance.collection('sessions').doc();
+
+      String initialPin = _generateRandomPin();
 
       await newSession.set({
         'teacherId': user!.uid,
         'className': _classNameController.text.trim(),
-        'sessionPin': _pinController.text.trim(),
+        'sessionPin': initialPin,
         'teacherLat': pos.latitude,
         'teacherLog': pos.longitude,
         'isActive': true,
         'timestamp': FieldValue.serverTimestamp(),
       });
 
+      _startPinAutoRefresh(newSession.id);
+
       _classNameController.clear();
-      _pinController.clear();
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Session Started!"), backgroundColor: Colors.green));
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
@@ -59,6 +80,7 @@ class _TeacherScreenState extends State<TeacherScreen> {
   }
 
   Future<void> stopSession(String sessionId) async {
+    _refreshTimer?.cancel();
     await FirebaseFirestore.instance.collection('sessions').doc(sessionId).update({'isActive': false});
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Class Session Ended."), backgroundColor: Colors.redAccent));
   }
@@ -66,7 +88,7 @@ class _TeacherScreenState extends State<TeacherScreen> {
   @override
   void dispose() {
     _classNameController.dispose();
-    _pinController.dispose();
+    _refreshTimer?.cancel();
     super.dispose();
   }
 
@@ -81,9 +103,7 @@ class _TeacherScreenState extends State<TeacherScreen> {
           IconButton(
               icon: const Icon(Icons.history_edu),
               tooltip: 'Session History',
-              onPressed: () {
-                Navigator.push(context, MaterialPageRoute(builder: (context) => const HistoryScreen()));
-              }
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const HistoryScreen()))
           ),
           IconButton(icon: const Icon(Icons.logout), onPressed: () => FirebaseAuth.instance.signOut())
         ],
@@ -98,6 +118,12 @@ class _TeacherScreenState extends State<TeacherScreen> {
           if (!sessionSnapshot.hasData) return const Center(child: CircularProgressIndicator());
 
           bool hasActiveSession = sessionSnapshot.data!.docs.isNotEmpty;
+
+          if (hasActiveSession && (_refreshTimer == null || !_refreshTimer!.isActive)) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _startPinAutoRefresh(sessionSnapshot.data!.docs.first.id);
+            });
+          }
 
           return Padding(
             padding: const EdgeInsets.all(16.0),
@@ -146,24 +172,13 @@ class _TeacherScreenState extends State<TeacherScreen> {
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
           ),
         ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _pinController,
-          keyboardType: TextInputType.number,
-          maxLength: 4,
-          decoration: InputDecoration(
-            hintText: "Set 4-Digit Session PIN",
-            counterText: "",
-            fillColor: Colors.white,
-            filled: true,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
-          ),
-        ),
+        const SizedBox(height: 16),
+        const Text("A 4-digit PIN will be generated and refreshed automatically.", style: TextStyle(color: Colors.white70, fontSize: 12)),
         const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,
           child: ElevatedButton.icon(
-            icon: const Icon(Icons.play_arrow), label: const Text("Start Location Tracking"),
+            icon: const Icon(Icons.play_arrow), label: const Text("Start Session"),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.indigo),
             onPressed: _isLoading ? null : () => startSession(context),
           ),
@@ -180,7 +195,13 @@ class _TeacherScreenState extends State<TeacherScreen> {
             const Icon(Icons.sensors, color: Colors.greenAccent, size: 30),
             const SizedBox(width: 10),
             Expanded(
-              child: Text("Live: ${activeSession['className']}\nPIN: ${activeSession['sessionPin']}", style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("Live: ${activeSession['className']}", style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                  Text("PIN: ${activeSession['sessionPin']}", style: const TextStyle(color: Colors.yellowAccent, fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 2)),
+                ],
+              ),
             ),
           ],
         ),
@@ -204,15 +225,6 @@ class _TeacherScreenState extends State<TeacherScreen> {
           .orderBy('timestamp', descending: true)
           .snapshots(),
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          print("FIRESTORE ERROR: ${snapshot.error}");
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(20.0),
-              child: Text("Database Index Required!\n\nOpen your Chrome/Android Studio Console to find the automatic creation link.", textAlign: TextAlign.center, style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-            ),
-          );
-        }
         if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
         if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return Center(child: Text("No students checked in yet.", style: TextStyle(color: Colors.grey[600])));
 
@@ -225,10 +237,9 @@ class _TeacherScreenState extends State<TeacherScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
               elevation: 2,
               child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                 leading: CircleAvatar(backgroundColor: Colors.green[100], child: const Icon(Icons.check_circle, color: Colors.green)),
                 title: Text(doc['studentName'], style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text("Verified at ${doc['distanceMeters']}m distance", style: TextStyle(color: Colors.grey[600])),
+                subtitle: Text("Verified at ${doc['distanceMeters']}m distance"),
               ),
             );
           },

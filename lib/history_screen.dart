@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-// --------------------------------------------------------
-// SCREEN 1: List of Past Sessions
-// --------------------------------------------------------
 class HistoryScreen extends StatelessWidget {
   const HistoryScreen({super.key});
 
@@ -17,7 +14,7 @@ class HistoryScreen extends StatelessWidget {
         title: const Text("Session History", style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       body: StreamBuilder<QuerySnapshot>(
-        // Query: Get only THIS teacher's sessions, newest first
+
         stream: FirebaseFirestore.instance.collection('sessions')
             .where('teacherId', isEqualTo: user!.uid)
             .orderBy('timestamp', descending: true)
@@ -82,9 +79,6 @@ class HistoryScreen extends StatelessWidget {
   }
 }
 
-// --------------------------------------------------------
-// SCREEN 2: The DataTable (Student List)
-// --------------------------------------------------------
 class SessionDetailsScreen extends StatelessWidget {
   final String sessionId;
   final String className;
